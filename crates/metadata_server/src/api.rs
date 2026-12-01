@@ -16,7 +16,7 @@ pub(crate) const GET_METADATA_ENDPOINT: EndpointDefinition<
     (),
     GetPackageMetadataResponse,
 > = EndpointDefinition::<GetPackageMetadataUrlParams, (), (), GetPackageMetadataResponse>::new(
-    "/package/{package_name}/version/{version}/arch/{arch}/os/{os}/metadata",
+    "/package/{name}/version/{version}/arch/{arch}/os/{os}/metadata",
     HttpMethod::Get,
     |GetPackageMetadataUrlParams {
          name,

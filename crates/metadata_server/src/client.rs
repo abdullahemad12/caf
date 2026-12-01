@@ -45,10 +45,10 @@ impl MetadataClientConfig {
 }
 
 pub struct GetPackageMetadataParams {
-    name: String,
-    version: String,
-    arch: String,
-    os: String,
+    pub name: String,
+    pub version: String,
+    pub arch: String,
+    pub os: String,
 }
 
 impl MetadataClient {
@@ -62,7 +62,7 @@ impl MetadataClient {
 
         let base_url = Url::parse(
             format!(
-                "{}:{}",
+                "http://{}:{}",
                 conf.server_host
                     .trim_end_matches(|c| ['/', ':'].contains(&c)),
                 conf.server_port
