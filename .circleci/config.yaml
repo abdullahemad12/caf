@@ -1,0 +1,114 @@
+version: 2.1
+
+jobs:
+  apply-db-migrations:
+    docker:
+      - image: cimg/postgres:16.4
+    steps:
+      - checkout
+      - run:
+          name: Detect and Apply Neon DB Migrations
+          command: |
+            set -e
+
+            MIGRATION_DIR="crates/metadata_server/db_migrations"
+            DB_URL="${DATABASE_URL:-${NEON_DATABASE_URL:-${NEON_URL:-${PGDATABASE_URL}}}}"
+
+            # Check if connection parameters are set
+            if [ -z "$DB_URL" ] && [ -z "$PGHOST" ]; then
+              echo "Error: Neither DATABASE_URL (or NEON_DATABASE_URL) nor PGHOST environment variable is set."
+              echo "Please configure your Neon connection details in CircleCI Project Settings > Environment Variables."
+              exit 1
+            fi
+
+            # Set SSL and connection timeout recommended for Neon
+            export PGSSLMODE="${PGSSLMODE:-require}"
+            export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-30}"
+
+            # Attempt to unshallow the git history to properly evaluate git diff
+            if [ -f .git/shallow ]; then
+              git fetch --unshallow || git fetch --deepen=50 || true
+            fi
+            git fetch origin main:main 2>/dev/null || true
+
+            # Determine the base commit for diffing
+            BASE_COMMIT=""
+            if git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+              # Merge commit: compare against the first parent (target branch before merge)
+              BASE_COMMIT="HEAD^1"
+            elif [ -n "$CIRCLE_BRANCH" ] && [ "$CIRCLE_BRANCH" != "main" ] && [ "$CIRCLE_BRANCH" != "master" ]; then
+              # Feature branch: compare against origin/main
+              BASE_COMMIT=$(git merge-base HEAD origin/main 2>/dev/null || echo "origin/main")
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              # Normal commit on main
+              BASE_COMMIT="HEAD~1"
+            fi
+
+            CHANGED_FILES=""
+            if [ -n "$BASE_COMMIT" ] && git rev-parse --verify "$BASE_COMMIT" >/dev/null 2>&1; then
+              CHANGED_FILES=$(git diff --name-only "$BASE_COMMIT" HEAD -- "$MIGRATION_DIR/")
+            else
+              echo "Warning: Could not determine base commit. Assuming all files in $MIGRATION_DIR are new/changed."
+              if [ -d "$MIGRATION_DIR" ]; then
+                CHANGED_FILES=$(find "$MIGRATION_DIR" -type f)
+              fi
+            fi
+
+            if [ -z "$CHANGED_FILES" ]; then
+              echo "No changes detected in $MIGRATION_DIR/. Skipping migrations."
+              if command -v circleci-agent >/dev/null 2>&1; then
+                circleci-agent step halt
+              fi
+              exit 0
+            fi
+
+            echo "Detected changes in migration files:"
+            echo "$CHANGED_FILES"
+
+            # Filter out deleted files and collect existing ones
+            EXISTING_FILES=()
+            for f in $CHANGED_FILES; do
+              if [ -f "$f" ]; then
+                EXISTING_FILES+=("$f")
+              fi
+            done
+
+            if [ ${#EXISTING_FILES[@]} -eq 0 ]; then
+              echo "All changed files were deletions. No migrations to apply."
+              if command -v circleci-agent >/dev/null 2>&1; then
+                circleci-agent step halt
+              fi
+              exit 0
+            fi
+
+            # Sort files alphabetically/version order
+            mapfile -t SORTED_FILES < <(printf "%s\n" "${EXISTING_FILES[@]}" | sort -V)
+
+            echo "Testing connection to Neon PostgreSQL..."
+            if [ -n "$DB_URL" ]; then
+              psql "$DB_URL" -c "SELECT version();" >/dev/null
+            else
+              psql -c "SELECT version();" >/dev/null
+            fi
+            echo "Successfully connected!"
+
+            for file in "${SORTED_FILES[@]}"; do
+              echo "Applying migration: $file"
+              if [ -x "$file" ]; then
+                "$file"
+              else
+                if [ -n "$DB_URL" ]; then
+                  psql "$DB_URL" -v ON_ERROR_STOP=1 --single-transaction -f "$file"
+                else
+                  psql -v ON_ERROR_STOP=1 --single-transaction -f "$file"
+                fi
+              fi
+              echo "Successfully applied $file"
+            done
+
+            echo "All migrations applied successfully."
+
+workflows:
+  build-and-migrate:
+    jobs:
+      - apply-db-migrations
