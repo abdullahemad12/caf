@@ -1,0 +1,127 @@
+version: 2.1
+
+jobs:
+  validate-pr-title:
+    docker:
+      - image: cimg/base:stable
+    environment:
+      PR_TITLE_REGEX: '^\[(FEATURE|BUGFIX|DOCUMENTATION|MAINTENANCE)\] [A-Za-z0-9_.-]+: .+'
+    steps:
+      - checkout
+      - run:
+          name: Validate Pull Request Title
+          command: |
+            set -e
+
+            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+              echo "Error: CIRCLE_PULL_REQUEST environment variable is not set."
+              echo "This check strictly validates Pull Request titles."
+              echo "Please ensure a PR is open on GitHub for this branch."
+              exit 1
+            fi
+
+            PR_NUMBER="${CIRCLE_PULL_REQUEST##*/}"
+            echo "Detected PR #${PR_NUMBER} from CIRCLE_PULL_REQUEST."
+
+            AUTH_HEADER=()
+            if [ -n "$GITHUB_TOKEN" ]; then
+              AUTH_HEADER=(-H "Authorization: Bearer $GITHUB_TOKEN")
+            fi
+
+            REPO="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            API_URL="https://api.github.com/repos/${REPO}/pulls/${PR_NUMBER}"
+
+            HTTP_RESPONSE=$(curl -s -w "\n%{http_code}" "${AUTH_HEADER[@]}" -H "Accept: application/vnd.github.v3+json" "$API_URL")
+            HTTP_CODE=$(echo "$HTTP_RESPONSE" | tail -n1)
+            BODY=$(echo "$HTTP_RESPONSE" | sed '$d')
+
+            if [ "$HTTP_CODE" -ne 200 ]; then
+              echo "Error: Failed to fetch PR #${PR_NUMBER} from GitHub API (HTTP $HTTP_CODE)."
+              echo "Response: $BODY"
+              if [ -z "$GITHUB_TOKEN" ]; then
+                echo "Tip: Set GITHUB_TOKEN in CircleCI Project Settings > Environment Variables."
+              fi
+              exit 1
+            fi
+
+            TITLE=$(echo "$BODY" | jq -r '.title // empty')
+
+            if [ -z "$TITLE" ]; then
+              echo "Error: PR #${PR_NUMBER} title is empty or could not be parsed."
+              exit 1
+            fi
+
+            echo "Validating PR Title: \"$TITLE\""
+            echo "Expected Pattern: $PR_TITLE_REGEX"
+
+            if [[ "$TITLE" =~ $PR_TITLE_REGEX ]]; then
+              echo "Success: PR title is valid."
+            else
+              echo "Error: PR title does not match the required format!"
+              echo "Expected format: [FEATURE|BUGFIX|DOCUMENTATION|MAINTENANCE] <scope>: <description>"
+              echo "Example: [FEATURE] metadata_server: add package endpoint"
+              exit 1
+            fi
+
+  apply-db-migrations:
+    docker:
+      - image: cimg/base:stable
+    environment:
+      DBMATE_MIGRATIONS_DIR: "crates/metadata_server/db_migrations"
+      DBMATE_NO_DUMP_SCHEMA: "true"
+      DBMATE_WAIT_TIMEOUT: "60s"
+    steps:
+      - checkout
+      - run:
+          name: Check for migration changes
+          command: |
+            # Determine base commit for diffing
+            BASE_REF="HEAD~1"
+            if [ -n "$CIRCLE_BRANCH" ] && [ "$CIRCLE_BRANCH" != "main" ]; then
+              git fetch origin main --depth=1 2>/dev/null || true
+              BASE_REF=$(git merge-base HEAD origin/main 2>/dev/null || echo "origin/main")
+            fi
+
+            # Check if any changes occurred in the db_migrations directory
+            if git diff --quiet "$BASE_REF"..HEAD -- crates/metadata_server/db_migrations/; then
+              echo "No migration changes detected in crates/metadata_server/db_migrations/. Halting job."
+              circleci-agent step halt 2>/dev/null || exit 0
+              exit 0
+            fi
+
+            echo "Migration changes detected in crates/metadata_server/db_migrations/."
+      - run:
+          name: Install dbmate
+          command: |
+            sudo curl -fsSL -o /usr/local/bin/dbmate https://github.com/amacneil/dbmate/releases/latest/download/dbmate-linux-amd64
+            sudo chmod +x /usr/local/bin/dbmate
+            dbmate --version
+      - run:
+          name: Apply migrations to Neon via dbmate
+          command: |
+            # Fall back to NEON_DATABASE_URL if DATABASE_URL is not set directly
+            export DATABASE_URL="${DATABASE_URL:-${NEON_DATABASE_URL}}"
+
+            if [ -z "$DATABASE_URL" ]; then
+              echo "Error: DATABASE_URL (or NEON_DATABASE_URL) environment variable is not set."
+              echo "Please configure your Neon connection string in CircleCI Project Settings > Environment Variables."
+              exit 1
+            fi
+
+            echo "Waiting for database connection (waking up Neon compute if suspended)..."
+            dbmate wait
+
+            echo "Checking current migration status..."
+            dbmate status
+
+            echo "Applying pending migrations..."
+            dbmate up
+
+workflows:
+  pipeline:
+    jobs:
+      - validate-pr-title:
+          filters:
+            branches:
+              ignore: main
+      - apply-db-migrations
