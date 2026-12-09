@@ -55,7 +55,7 @@ impl CliService for CliServer {
 
 // TODO: Maybe it is a good idea to maintain / persist the commands and their results in a database
 // since the cli itself might break while this daemon is running and potentially successfully
-// completing the operation
+// completing the operation.
 // TODO: implement security checks. Idea:
 // 1. Before the daemon starts:
 //      a. check the installed version of the cli
