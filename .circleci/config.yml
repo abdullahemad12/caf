@@ -13,48 +13,52 @@ jobs:
           command: |
             set -e
 
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
-              echo "Error: CIRCLE_PULL_REQUEST environment variable is not set."
-              echo "This check strictly validates Pull Request titles."
-              echo "Please ensure a PR is open on GitHub for this branch."
-              exit 1
+            # Determine repository owner and name
+            REPO_OWNER="${CIRCLE_PROJECT_USERNAME}"
+            REPO_NAME="${CIRCLE_PROJECT_REPONAME}"
+            if [ -z "$REPO_OWNER" ] || [ -z "$REPO_NAME" ]; then
+              REMOTE_URL=$(git remote get-url origin 2>/dev/null || echo "")
+              CLEANED_URL="${REMOTE_URL%.git}"
+              REPO_NAME="${CLEANED_URL##*/}"
+              REST="${CLEANED_URL%/*}"
+              REPO_OWNER="${REST##*[:/]}"
             fi
-
-            PR_NUMBER="${CIRCLE_PULL_REQUEST##*/}"
-            echo "Detected PR #${PR_NUMBER} from CIRCLE_PULL_REQUEST."
 
             AUTH_HEADER=()
             if [ -n "$GITHUB_TOKEN" ]; then
               AUTH_HEADER=(-H "Authorization: Bearer $GITHUB_TOKEN")
             fi
 
-            REPO="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
-            API_URL="https://api.github.com/repos/${REPO}/pulls/${PR_NUMBER}"
+            echo "Searching for open Pull Request for branch '${CIRCLE_BRANCH}' in ${REPO_OWNER}/${REPO_NAME}..."
 
-            HTTP_RESPONSE=$(curl -s -w "\n%{http_code}" "${AUTH_HEADER[@]}" -H "Accept: application/vnd.github.v3+json" "$API_URL")
-            HTTP_CODE=$(echo "$HTTP_RESPONSE" | tail -n1)
-            BODY=$(echo "$HTTP_RESPONSE" | sed '$d')
+            # 1. Query GitHub API for open PRs originating from this branch
+            API_URL="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/pulls?head=${REPO_OWNER}:${CIRCLE_BRANCH}&state=open"
+            RESPONSE=$(curl -sSf "${AUTH_HEADER[@]}" -H "Accept: application/vnd.github.v3+json" "$API_URL" 2>/dev/null || true)
 
-            if [ "$HTTP_CODE" -ne 200 ]; then
-              echo "Error: Failed to fetch PR #${PR_NUMBER} from GitHub API (HTTP $HTTP_CODE)."
-              echo "Response: $BODY"
+            # 2. If not found by head branch name, try querying PRs associated with the commit SHA
+            if [ -z "$RESPONSE" ] || [ "$RESPONSE" = "[]" ]; then
+              COMMIT_SHA="${CIRCLE_SHA1:-$(git rev-parse HEAD 2>/dev/null || echo "")}"
+              if [ -n "$COMMIT_SHA" ]; then
+                API_URL="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/commits/${COMMIT_SHA}/pulls"
+                RESPONSE=$(curl -sSf "${AUTH_HEADER[@]}" -H "Accept: application/vnd.github.v3+json" "$API_URL" 2>/dev/null || true)
+              fi
+            fi
+
+            PR_TITLE=$(echo "$RESPONSE" | jq -r 'if type=="array" then .[0].title else .title end // empty')
+
+            if [ -z "$PR_TITLE" ]; then
+              echo "Error: No open Pull Request found on GitHub for branch '${CIRCLE_BRANCH}'."
+              echo "Please ensure a Pull Request is open for this branch on GitHub."
               if [ -z "$GITHUB_TOKEN" ]; then
-                echo "Tip: Set GITHUB_TOKEN in CircleCI Project Settings > Environment Variables."
+                echo "Note: If this is a private repository or you hit rate limits, set GITHUB_TOKEN in CircleCI Project Settings > Environment Variables."
               fi
               exit 1
             fi
 
-            TITLE=$(echo "$BODY" | jq -r '.title // empty')
-
-            if [ -z "$TITLE" ]; then
-              echo "Error: PR #${PR_NUMBER} title is empty or could not be parsed."
-              exit 1
-            fi
-
-            echo "Validating PR Title: \"$TITLE\""
+            echo "Found PR Title: \"$PR_TITLE\""
             echo "Expected Pattern: $PR_TITLE_REGEX"
 
-            if [[ "$TITLE" =~ $PR_TITLE_REGEX ]]; then
+            if [[ "$PR_TITLE" =~ $PR_TITLE_REGEX ]]; then
               echo "Success: PR title is valid."
             else
               echo "Error: PR title does not match the required format!"
