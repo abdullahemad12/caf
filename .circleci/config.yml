@@ -171,9 +171,46 @@ jobs:
             echo "Applying pending migrations..."
             dbmate up
 
+  build-lint-test:
+    docker:
+      - image: cimg/rust:1.99.1
+    steps:
+      - checkout
+      - run:
+          name: Install System Dependencies
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends protobuf-compiler pkg-config libssl-dev build-essential
+      - run:
+          name: Install Buf
+          command: |
+            sudo curl -sSL "https://github.com/bufbuild/buf/releases/latest/download/buf-$(uname -s)-$(uname -m)" -o /usr/local/bin/buf
+            sudo chmod +x /usr/local/bin/buf
+            buf --version
+      - run:
+          name: Rust Cache Configuration
+          command: |
+            # We rely on CircleCI's native save_cache/restore_cache if needed,
+            # but for this simple setup we'll just run directly.
+            rustc --version
+            cargo --version
+      - run:
+          name: Check
+          command: make check
+      - run:
+          name: Lint (Clippy & Buf)
+          command: make lint
+      - run:
+          name: Test
+          command: make test
+      - run:
+          name: Build
+          command: make build
+
 workflows:
   pipeline:
     jobs:
+      - build-lint-test
       - validate-pr-title:
           filters:
             branches:
