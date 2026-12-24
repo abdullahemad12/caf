@@ -110,7 +110,7 @@ jobs:
             dbmate wait
 
             echo "Applying migrations to test database (dry run)..."
-            dbmate -d ./crates/metadata_server/db_migrations/ up
+            dbmate -d ./crates/metadata_server/db_migrations up
 
             echo "Verifying migration status..."
             dbmate status
@@ -169,7 +169,7 @@ jobs:
             dbmate status
 
             echo "Applying pending migrations..."
-            dbmate up
+            dbmate -d ./crates/metadata_server/db_migrations up
 
   build-lint-test:
     docker:
