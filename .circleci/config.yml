@@ -109,8 +109,10 @@ jobs:
             echo "Waiting for ephemeral PostgreSQL container..."
             dbmate wait
 
+            echo $PWD
+            ls ./crates/metadata_server/db_migrations
             echo "Applying migrations to test database (dry run)..."
-            dbmate -d ./crates/metadata_server/db_migrations/ up
+            dbmate -d ./crates/metadata_server/db_migrations up
 
             echo "Verifying migration status..."
             dbmate status
