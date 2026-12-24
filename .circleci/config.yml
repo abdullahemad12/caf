@@ -110,7 +110,7 @@ jobs:
             dbmate wait
 
             echo "Applying migrations to test database (dry run)..."
-            dbmate up
+            dbmate -d ./crates/metadata_server/db_migrations/ up
 
             echo "Verifying migration status..."
             dbmate status
