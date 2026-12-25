@@ -20,4 +20,11 @@ Currently downloading the compressed file works however, If the node finds itsel
 
 ## Metadata Server
 
-An Http server Axum using Postgress
+- An Http server Axum using Postgress
+
+
+## Pipeline
+
+- Implement the db_migrations in the following way:
+   1. Create a temporary neon branch from production
+   2. Try Applying the migration there
