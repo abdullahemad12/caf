@@ -1,9 +1,11 @@
 -- migrate:up
 CREATE TABLE packages (
-  name    VARCHAR(256) PRIMARY KEY,
-  version VARCHAR(50)  PRIMARY KEY,
-  os      VARCHAR(50)  PRIMARY KEY,
-  arch    VARCHAR(50)  PRIMARY KEY
+  name    VARCHAR(256) NOT NULL,
+  version VARCHAR(50)  NOT NULL,
+  os      VARCHAR(50)  NOT NULL,
+  arch    VARCHAR(50)  NOT NULL,
+  sha256  VARCHAR(64)  NOT NULL,
+  PRIMARY KEY          (name, version, os, arch)
 );
 
 
