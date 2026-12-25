@@ -20,8 +20,7 @@ Currently downloading the compressed file works however, If the node finds itsel
 
 ## Metadata Server
 
-- An Http server Axum using Postgress
-
+- Add package metadata like author, maintainer, source_url, last_updated and whether the package is verified
 
 ## Pipeline
 
