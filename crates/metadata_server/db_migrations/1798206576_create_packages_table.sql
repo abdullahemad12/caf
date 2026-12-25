@@ -1,5 +1,5 @@
 -- migrate:up
-CREATE TABLE packages (
+CREATE TABLE caf.packages (
   name    VARCHAR(256) NOT NULL,
   version VARCHAR(50)  NOT NULL,
   os      VARCHAR(50)  NOT NULL,
@@ -10,4 +10,4 @@ CREATE TABLE packages (
 
 
 -- migrate:down
-DROP TABLE IF EXISTS packages;
+DROP TABLE IF EXISTS caf.packages;

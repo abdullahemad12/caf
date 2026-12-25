@@ -109,6 +109,9 @@ jobs:
             echo "Waiting for ephemeral PostgreSQL container..."
             dbmate wait
 
+            echo "Creating caf schema..."
+            psql "$DATABASE_URL" -c "CREATE SCHEMA IF NOT EXISTS caf;"
+
             echo "Applying migrations to test database (dry run)..."
             dbmate -d ./crates/metadata_server/db_migrations up
 
