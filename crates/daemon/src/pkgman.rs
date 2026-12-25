@@ -454,7 +454,10 @@ mod tests {
         manager.install_package(package.clone()).unwrap();
 
         // when:
-        let retrieved = manager.read_only_pkgman.retrieve_package(&package.id).unwrap();
+        let retrieved = manager
+            .read_only_pkgman
+            .retrieve_package(&package.id)
+            .unwrap();
 
         // then:
         assert_eq!(retrieved, package);
