@@ -179,6 +179,14 @@ jobs:
       - image: cimg/rust:1.99.1
     steps:
       - checkout
+      # The two steps below are necessary for running the integration tests
+      - setup_remote_docker
+      - run:
+          name: Install dbmate
+          command: |
+            sudo curl -fsSL -o /usr/local/bin/dbmate https://github.com/amacneil/dbmate/releases/latest/download/dbmate-linux-amd64
+            sudo chmod +x /usr/local/bin/dbmate
+            dbmate --version
       - run:
           name: Install System Dependencies
           command: |
