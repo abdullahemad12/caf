@@ -2,6 +2,7 @@ use axum::{
     Json, http,
     response::{IntoResponse, Response},
 };
+use reqwest::StatusCode;
 use serde::Serialize;
 use std::{error::Error, fmt, io, str::FromStr, sync::Arc};
 use strum::{Display, EnumString};
@@ -116,6 +117,17 @@ impl CafErrorCode {
                 sqlx::Error::RowNotFound => Self::PersistedDataNotFound,
                 sqlx::Error::ColumnNotFound(_) => Self::DBColNotFound,
                 sqlx::Error::PoolTimedOut => Self::Timeout,
+                _ => Self::Internal,
+            };
+        }
+
+        if let Some(http_err) = err.downcast_ref::<reqwest::Error>()
+            && let Some(status) = http_err.status()
+        {
+            // TODO: Support more as necessary
+            return match status {
+                StatusCode::NOT_FOUND => Self::PersistedDataNotFound,
+                StatusCode::REQUEST_TIMEOUT => Self::Timeout,
                 _ => Self::Internal,
             };
         }

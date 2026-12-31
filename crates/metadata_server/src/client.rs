@@ -123,7 +123,9 @@ impl MetadataClient {
         let resp = req
             .send()
             .await
-            .wrap_err(format!("making request to {} failed", endpoint.resource()))?;
+            .wrap_err(format!("making request to {} failed", endpoint.resource()))?
+            .error_for_status()
+            .wrap_err("server responded with error code")?;
 
         resp.json()
             .await
