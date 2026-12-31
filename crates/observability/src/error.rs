@@ -174,7 +174,6 @@ impl CafError {
 #[derive(Serialize)]
 struct RawCafError {
     caf_error_code: CafErrorCode,
-    message: String,
 }
 
 impl IntoResponse for CafError {
@@ -183,7 +182,6 @@ impl IntoResponse for CafError {
 
         let body = Json(RawCafError {
             caf_error_code: self.code.clone(),
-            message: self.to_string().clone(),
         });
 
         (status, body).into_response()
