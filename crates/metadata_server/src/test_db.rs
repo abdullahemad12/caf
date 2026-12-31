@@ -11,42 +11,33 @@ use testcontainers_modules::{
     postgres::Postgres,
     testcontainers::{ContainerAsync, ImageExt, runners::AsyncRunner},
 };
-use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::data_access::{
     DataAccess, FindSpecificPackageMetadataArgs, PackageMetadata, PostgresDataAccess,
 };
 
-static SHARED_CONTAINER: OnceCell<ContainerAsync<Postgres>> = OnceCell::const_new();
-
-async fn container() -> &'static ContainerAsync<Postgres> {
-    SHARED_CONTAINER
-        .get_or_init(|| async {
-            Postgres::default()
-                .with_tag("16-alpine")
-                .configure_image(|pg| pg.with_db_name("postgres"))
-                .start()
-                .await
-                .expect("start shared postgres container")
-        })
+async fn container() -> ContainerAsync<Postgres> {
+    Postgres::default()
+        .with_tag("16-alpine")
+        .configure_image(|pg| pg.with_db_name("postgres"))
+        .start()
         .await
+        .expect("start shared postgres container")
 }
 
 pub struct TestDbContainer {
     admin_url: String,
     db_name: String,
+    _container: ContainerAsync<Postgres>,
     pub postgres_dao: PostgresDataAccess,
 }
 
 const POSTGRES_DB_PORT: u16 = 5432;
 impl TestDbContainer {
     pub async fn create_fresh() -> Self {
-        let endpoint = container()
-            .await
-            .get_endpoint(POSTGRES_DB_PORT)
-            .await
-            .unwrap();
+        let container = container().await;
+        let endpoint = container.get_endpoint(POSTGRES_DB_PORT).await.unwrap();
 
         let admin_url = format!("postgres://postgres:postgres@{endpoint}/postgres?sslmode=disable");
         let db_name = format!("test_{}", Uuid::new_v4().simple());
@@ -82,6 +73,7 @@ impl TestDbContainer {
 
         let postgres_dao = PostgresDataAccess::new(pool);
         Self {
+            _container: container,
             admin_url,
             db_name,
             postgres_dao,
