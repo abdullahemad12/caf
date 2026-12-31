@@ -1,10 +1,11 @@
 use directories::ProjectDirs;
+use metadata_server::{data_access::new_data_access_object, server::AppDependencies};
 use observability::{
     error::{CafError, WrapErrorInResult},
     tracing::setup_tracing,
 };
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 const DEFAULT_PORT: u16 = 3300;
@@ -18,7 +19,11 @@ async fn main() -> Result<(), CafError> {
 
     let _gaurd = setup_tracing(project_dir.data_dir().to_path_buf());
 
-    let app = metadata_server::server::create_app();
+    let dao = Arc::new(new_data_access_object().await?);
+
+    let dependencies = AppDependencies::new(dao);
+
+    let app = metadata_server::server::create_app(dependencies);
     let addr = SocketAddr::from((DEFAULT_ADDR, DEFAULT_PORT));
 
     tracing::info!("Listening on {}", addr);

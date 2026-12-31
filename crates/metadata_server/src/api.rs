@@ -35,7 +35,7 @@ pub struct GetPackageMetadataResponse {
     pub version: String,
     pub arch: String,
     pub os: String,
-    pub hash: String,
+    pub sha256: String,
 }
 
 #[derive(Deserialize)]
