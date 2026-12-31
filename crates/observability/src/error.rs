@@ -1,5 +1,9 @@
+use axum::{
+    Json, http,
+    response::{IntoResponse, Response},
+};
+use serde::Serialize;
 use std::{error::Error, fmt, io, str::FromStr, sync::Arc};
-
 use strum::{Display, EnumString};
 use tonic::{
     Code, Status,
@@ -10,12 +14,13 @@ use tonic::{
 
 pub const CAF_ERROR_CODE_HEADER: &str = "caf-error-code";
 
-#[derive(Debug, PartialEq, EnumString, Display, Clone)]
+#[derive(Debug, PartialEq, EnumString, Display, Clone, Serialize)]
 pub enum CafErrorCode {
     Internal,
     NetworkFailure,
     IoOperationCanceled,
     OutOfDiskStorage,
+    PersistedDataNotFound,
     PackageNotFound,
     PackageVersionHasNoProviders,
     FileNotFound,
@@ -29,16 +34,19 @@ pub enum CafErrorCode {
     BrokenDatabaseState,
     InvalidUserPackageIdFormat,
     InvalidVersionFormat,
+    DBColNotFound,
+    Timeout,
     Todo,
 }
 
 impl CafErrorCode {
     pub fn to_status_error_code(&self) -> Code {
         match self {
-            Self::Internal => Code::Internal,
-            Self::PackageNotFound | Self::FileNotFound | Self::PackageVersionHasNoProviders => {
-                Code::NotFound
-            }
+            Self::Internal | Self::DBColNotFound => Code::Internal,
+            Self::PackageNotFound
+            | Self::FileNotFound
+            | Self::PackageVersionHasNoProviders
+            | Self::PersistedDataNotFound => Code::NotFound,
             Self::PackageNotInstalled => Code::FailedPrecondition,
             Self::FileAlreadyExists
             | Self::AnotherInstanceRunning
@@ -51,7 +59,32 @@ impl CafErrorCode {
                 Code::InvalidArgument
             }
             Self::BrokenDatabaseState => Code::FailedPrecondition,
+            Self::Timeout => Code::DeadlineExceeded,
             Self::Todo => Code::Unimplemented,
+        }
+    }
+
+    pub fn to_http_status_code(&self) -> http::StatusCode {
+        match self {
+            Self::Internal | Self::DBColNotFound => http::StatusCode::INTERNAL_SERVER_ERROR,
+            Self::PackageNotFound
+            | Self::FileNotFound
+            | Self::PackageVersionHasNoProviders
+            | Self::PersistedDataNotFound => http::StatusCode::NOT_FOUND,
+            Self::PackageNotInstalled => http::StatusCode::PRECONDITION_FAILED,
+            Self::FileAlreadyExists
+            | Self::AnotherInstanceRunning
+            | Self::PackageAlreadyInstalled => http::StatusCode::CONFLICT,
+            Self::OsPermissionDenied | Self::CliPermissionDenied => http::StatusCode::UNAUTHORIZED,
+            Self::IoOperationCanceled => http::StatusCode::REQUEST_TIMEOUT,
+            Self::OutOfDiskStorage => http::StatusCode::INSUFFICIENT_STORAGE,
+            Self::NetworkFailure => http::StatusCode::SERVICE_UNAVAILABLE,
+            Self::InvalidConfig | Self::InvalidVersionFormat | Self::InvalidUserPackageIdFormat => {
+                http::StatusCode::BAD_REQUEST
+            }
+            Self::BrokenDatabaseState => http::StatusCode::PRECONDITION_FAILED,
+            Self::Timeout => http::StatusCode::REQUEST_TIMEOUT,
+            Self::Todo => http::StatusCode::NOT_IMPLEMENTED,
         }
     }
 
@@ -75,6 +108,15 @@ impl CafErrorCode {
                 io::ErrorKind::PermissionDenied => Self::OsPermissionDenied,
                 io::ErrorKind::AlreadyExists => Self::FileAlreadyExists,
                 _ => Self::Internal, // support more as needed
+            };
+        }
+
+        if let Some(sql_err) = err.downcast_ref::<sqlx::Error>() {
+            return match sql_err {
+                sqlx::Error::RowNotFound => Self::PersistedDataNotFound,
+                sqlx::Error::ColumnNotFound(_) => Self::DBColNotFound,
+                sqlx::Error::PoolTimedOut => Self::Timeout,
+                _ => Self::Internal,
             };
         }
 
@@ -129,6 +171,25 @@ impl CafError {
     }
 }
 
+#[derive(Serialize)]
+struct RawCafError {
+    caf_error_code: CafErrorCode,
+    message: String,
+}
+
+impl IntoResponse for CafError {
+    fn into_response(self) -> Response {
+        let status = self.code.to_http_status_code();
+
+        let body = Json(RawCafError {
+            caf_error_code: self.code.clone(),
+            message: self.to_string().clone(),
+        });
+
+        (status, body).into_response()
+    }
+}
+
 impl fmt::Display for CafError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let source_message: String = match self.code {
@@ -155,6 +216,7 @@ impl fmt::Display for CafError {
             CafErrorCode::PackageAlreadyInstalled => "package already installed".to_string(),
             CafErrorCode::PackageNotInstalled => "the package is not installed".to_string(),
             CafErrorCode::PackageNotFound => "the package is not found".to_string(),
+            CafErrorCode::PersistedDataNotFound => "The requested data was not found in the database".to_string(),
             CafErrorCode::PackageVersionHasNoProviders => {
                 "the package or its specific version has no providers".to_string()
             }
@@ -171,6 +233,8 @@ impl fmt::Display for CafError {
             }
             CafErrorCode::NetworkFailure => "network failure".to_string(),
             CafErrorCode::FileNotFound => "the file is not found".to_string(),
+            CafErrorCode::Timeout => "The operation timed out".to_string(),
+            CafErrorCode::DBColNotFound => "the database column attempted to be extracted is not part of the query".to_string(),
             CafErrorCode::Todo => "this functionality is not yet implemented".to_string(),
         };
 

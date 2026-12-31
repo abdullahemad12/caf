@@ -6,9 +6,21 @@ edition = "2024"
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
+sqlx = { version = "0.9", default-features = false, features = [
+    "postgres",
+    "runtime-tokio",
+    "tls-rustls-aws-lc-rs-native-roots",
+    "time",
+] }
+async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 observability = { path = "../observability" }
 tracing = "0.1"
 directories = "6.0"
 reqwest = { version = "0.13", features = ["json", "query"] }
+
+[dev-dependencies]
+testcontainers-modules = { version = "0.16.0", features = ["postgres", "blocking"] }
+uuid = { version = "1", features = ["v4", "v6"] }
+tower = "0.5"
