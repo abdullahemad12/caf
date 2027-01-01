@@ -1,7 +1,7 @@
 -- migrate:up
 CREATE TABLE caf.bootstrap_nodes (
-  protocol    VARCHAR(256)  NOT NULL,
-  host_name   VARCHAR(2048) NOT NULL,
+  protocol    VARCHAR(24)  NOT NULL,
+  host_name   VARCHAR(256) NOT NULL,
   port        INTEGER       NOT NULL,
   peer_id     VARCHAR(2048) NOT NULL,
   created_at  timestamptz   NOT NULL DEFAULT now(),
