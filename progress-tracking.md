@@ -21,6 +21,7 @@ Currently downloading the compressed file works however, If the node finds itsel
 ## Metadata Server
 
 - Add package metadata like author, maintainer, source_url, last_updated and whether the package is verified
+- Allow the bootstrap nodes to update their peer_id in the table on startup
 
 ## Pipeline
 
